@@ -7,6 +7,8 @@ import com.example.data.FirestoreRepository
 import com.example.data.OnlineRecipeService
 import com.example.data.OperationType
 import com.example.data.PreferencesManager
+import com.example.data.RecipeSearchMatcher
+import com.example.data.ResolvedSearchQuery
 import com.example.data.handleFirestoreError
 import com.example.localization.SeedDataLoader
 import com.example.model.CategoryItem
@@ -89,6 +91,10 @@ class RecipeBookViewModel(
 
     private val _filterState = MutableStateFlow(RecipeFilterState())
     val filterState: StateFlow<RecipeFilterState> = _filterState.asStateFlow()
+
+    val resolvedSearchQuery: StateFlow<ResolvedSearchQuery> = _filterState
+        .map { RecipeSearchMatcher.resolveQuery(it.query) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ResolvedSearchQuery("", "", false, emptyList()))
 
     private val _selectedRecipeIdForReviews = MutableStateFlow<String?>(null)
     private val _statusMessage = MutableStateFlow<String?>(null)
@@ -256,12 +262,12 @@ class RecipeBookViewModel(
                 voiceCoachManager.setLanguage(SupportedLanguage.fromCode(code))
             }
         }
-        // Automatically query worldwide TheMealDB catalog as user types (debounced)
+        // Automatically query worldwide recipe APIs as user types (debounced)
         viewModelScope.launch {
             _filterState
                 .map { it.query.trim() }
                 .distinctUntilChanged()
-                .debounce(480L)
+                .debounce(320L)
                 .collectLatest { query ->
                     if (query.length >= 2) {
                         searchWorldRecipesInternal(query)
@@ -433,7 +439,10 @@ class RecipeBookViewModel(
 
     fun openRecipeDetails(recipeId: String) {
         _selectedRecipeIdForReviews.value = recipeId
-        if (OnlineRecipeService.isOnlineRecipe(recipeId) && !_onlineRecipes.value.containsKey(recipeId)) {
+        val existingOnline = _onlineRecipes.value[recipeId]
+        if (OnlineRecipeService.isOnlineRecipe(recipeId) &&
+            (existingOnline == null || existingOnline.ingredients.isEmpty())
+        ) {
             viewModelScope.launch {
                 onlineRecipeService.getMealById(recipeId).getOrNull()?.let { fetched ->
                     _onlineRecipes.update { it + (fetched.id to fetched) }
@@ -707,8 +716,10 @@ class RecipeBookViewModel(
         filter: RecipeFilterState,
         langCode: String
     ): List<Recipe> {
-        val q = filter.query.trim().lowercase()
-        val filtered = recipes.filter { recipe ->
+        val resolved = RecipeSearchMatcher.resolveQuery(filter.query)
+        val hasQuery = resolved.effective.isNotEmpty()
+
+        val scored = recipes.mapNotNull { recipe ->
             val localized = recipe.localized(langCode)
             val matchesCategory = filter.selectedCategory == null ||
                 recipe.category.equals(filter.selectedCategory, ignoreCase = true)
@@ -717,19 +728,27 @@ class RecipeBookViewModel(
             val matchesTime = filter.maxMinutes == null || recipe.totalMinutes <= filter.maxMinutes
             val matchesVeg = filter.vegetarianFilter == null || recipe.vegetarian == filter.vegetarianFilter
 
-            val matchesQuery = q.isEmpty() ||
-                localized.title.lowercase().contains(q) ||
-                recipe.title.lowercase().contains(q) ||
-                localized.description.lowercase().contains(q) ||
-                recipe.category.lowercase().contains(q) ||
-                recipe.cuisine.lowercase().contains(q) ||
-                recipe.totalMinutes.toString() == q ||
-                localized.ingredients.any { it.name.lowercase().contains(q) } ||
-                recipe.ingredients.any { it.name.lowercase().contains(q) }
+            if (!matchesCategory || !matchesDifficulty || !matchesTime || !matchesVeg) {
+                return@mapNotNull null
+            }
 
-            matchesCategory && matchesDifficulty && matchesTime && matchesVeg && matchesQuery
+            val score = if (hasQuery) {
+                RecipeSearchMatcher.scoreRecipe(recipe, localized, resolved)
+            } else {
+                1
+            }
+            if (score <= 0) null else recipe to score
         }
 
+        if (hasQuery) {
+            return scored.sortedWith(
+                compareByDescending<Pair<Recipe, Int>> { it.second }
+                    .thenByDescending { it.first.popular }
+                    .thenByDescending { it.first.baseRating }
+            ).map { it.first }
+        }
+
+        val filtered = scored.map { it.first }
         return when (filter.sortOption) {
             SortOption.POPULAR -> filtered.sortedWith(
                 compareByDescending<Recipe> { it.popular }.thenByDescending { it.baseRating }

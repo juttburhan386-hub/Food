@@ -71,6 +71,7 @@ fun drawableForImageKey(imageKey: String): Int = when (imageKey.lowercase()) {
     "biryani" -> R.drawable.img_biryani_royal
     "pizza" -> R.drawable.img_margherita_pizza
     "cake" -> R.drawable.img_chocolate_cake
+    "burger" -> R.drawable.img_gourmet_burger_1797691724296
     else -> R.drawable.img_pasta_creamy
 }
 

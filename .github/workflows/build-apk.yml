@@ -65,15 +65,47 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Create temporary debug keystore
+      - name: Restore Firebase config from secret (optional)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -f "app/google-services.json" ]]; then
+            echo "app/google-services.json already exists in repository."
+          elif [[ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > app/google-services.json
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+          elif [[ -n "${GOOGLE_SERVICES_JSON:-}" ]]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON secret not set. Building without Google Sign-In / Firebase config."
+          fi
+
+      - name: Prepare debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         shell: bash
         run: |
           set -euo pipefail
 
           KEYSTORE_PATH="./debug.keystore"
           if [[ -f "$KEYSTORE_PATH" ]]; then
-            echo "Temporary debug keystore already exists at $KEYSTORE_PATH."
+            echo "Debug keystore already exists at $KEYSTORE_PATH."
             exit 0
+          fi
+
+          if [[ -n "${DEBUG_KEYSTORE_BASE64:-}" ]]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_PATH"
+            if [[ -s "$KEYSTORE_PATH" ]]; then
+              echo "Restored signing debug keystore from DEBUG_KEYSTORE_BASE64 secret."
+              exit 0
+            fi
+            rm -f "$KEYSTORE_PATH"
+            echo "::warning::DEBUG_KEYSTORE_BASE64 secret decoded empty; falling back to temporary debug keystore."
           fi
 
           KEYTOOL_BIN="${JAVA_HOME}/bin/keytool"
@@ -104,6 +136,27 @@ jobs:
           fi
 
           echo "Temporary debug keystore created successfully."
+
+      - name: Print public signing SHA-1 (for Firebase)
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYTOOL_BIN="${JAVA_HOME}/bin/keytool"
+          if [[ ! -x "$KEYTOOL_BIN" ]]; then
+            KEYTOOL_BIN="$(command -v keytool || true)"
+          fi
+          if [[ -n "$KEYTOOL_BIN" && -f "./debug.keystore" ]]; then
+            SHA1="$("$KEYTOOL_BIN" -list -v -keystore ./debug.keystore -alias androiddebugkey -storepass android 2>/dev/null | awk '/SHA1:/ {print $2; exit}')"
+            if [[ -n "${SHA1:-}" ]]; then
+              echo "Signing SHA-1: ${SHA1}"
+              {
+                echo "### Firebase Google Sign-In SHA-1"
+                echo ""
+                echo "Add this SHA-1 fingerprint in Firebase Console → Project Settings → Android app (\`com.aistudio.recipebook.vrkmqp\`):"
+                echo "\`${SHA1}\`"
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
 
       - name: Build debug APK
         shell: bash

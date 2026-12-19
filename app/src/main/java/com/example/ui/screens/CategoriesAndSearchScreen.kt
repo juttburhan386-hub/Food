@@ -58,6 +58,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.ResolvedSearchQuery
 import com.example.localization.LocalizedStrings
 import com.example.model.CategoryItem
 import com.example.model.FavoriteEntry
@@ -77,6 +78,7 @@ fun CategoriesAndSearchScreen(
     strings: LocalizedStrings,
     isSearchingOnline: Boolean,
     onlineSearchError: String?,
+    resolvedQuery: ResolvedSearchQuery? = null,
     onSearchWorldNow: (String) -> Unit,
     onUpdateFilter: ((RecipeFilterState) -> RecipeFilterState) -> Unit,
     onResetFilters: () -> Unit,
@@ -185,7 +187,9 @@ fun CategoriesAndSearchScreen(
                             text = when {
                                 isSearchingOnline -> "Searching worldwide recipes..."
                                 !onlineSearchError.isNullOrBlank() -> onlineSearchError
-                                else -> "Live worldwide recipe search enabled"
+                                resolvedQuery?.didCorrect == true ->
+                                    "Showing results for \"${resolvedQuery.effective}\" (corrected from \"${resolvedQuery.original}\")"
+                                else -> "Live worldwide search (TheMealDB • DummyJSON • Forkify)"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -207,12 +211,15 @@ fun CategoriesAndSearchScreen(
                 }
                 if (filterState.query.isBlank() && filterState.selectedCategory == null) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val worldIdeas = listOf("Tacos", "Sushi", "Ramen", "Curry", "Lasagna", "Cheesecake", "Falafel", "Shawarma")
+                        val worldIdeas = listOf(
+                            "Biryani", "Pizza", "Burger", "Pani Puri", "Karahi",
+                            "Pasta", "Momos", "Tacos", "Sushi", "Cake"
+                        )
                         items(worldIdeas) { dish ->
                             FilterChip(
                                 selected = false,
                                 onClick = {
-                                    onUpdateFilter { it.copy(query = dish) }
+                                    onUpdateFilter { it.copy(query = dish, selectedCategory = null) }
                                     onSearchWorldNow(dish)
                                 },
                                 label = { Text(dish) },
@@ -223,7 +230,7 @@ fun CategoriesAndSearchScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                 },
-                                modifier = Modifier.testTag("world_idea_${dish.lowercase()}")
+                                modifier = Modifier.testTag("world_idea_${dish.lowercase().replace(" ", "_")}")
                             )
                         }
                     }

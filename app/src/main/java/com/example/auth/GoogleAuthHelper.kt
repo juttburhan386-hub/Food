@@ -124,10 +124,18 @@ object GoogleAuthHelper {
         val activity = context.findActivity()
             ?: return Result.failure(IllegalStateException("Unable to access host screen for Google Sign-In."))
         if (!isFirebaseAvailable(context)) {
-            return Result.failure(IllegalStateException("Google Sign-In is not configured for this build."))
+            return Result.failure(
+                IllegalStateException(
+                    "Google Sign-In needs Firebase config (google-services.json) in this APK build. Tap 'Browse as Guest' to use all recipes, voice mode & search."
+                )
+            )
         }
         val webClientId = getDefaultWebClientId(context)
-            ?: return Result.failure(IllegalStateException("Google Sign-In is not configured for this build."))
+            ?: return Result.failure(
+                IllegalStateException(
+                    "Google Sign-In needs Firebase config (google-services.json) in this APK build. Tap 'Browse as Guest' to use all recipes, voice mode & search."
+                )
+            )
 
         return try {
             val credentialManager = CredentialManager.create(context)

@@ -16,7 +16,8 @@ object SeedDataLoader {
         "recipes_chunk_3.json",
         "recipes_chunk_4.json",
         "recipes_chunk_5.json",
-        "recipes_chunk_6.json"
+        "recipes_chunk_6.json",
+        "recipes_extended.json"
     )
 
     suspend fun loadSeedRecipes(context: Context): List<Recipe> = withContext(Dispatchers.IO) {

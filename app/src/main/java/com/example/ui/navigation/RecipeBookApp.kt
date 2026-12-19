@@ -223,6 +223,7 @@ private fun RecipeBookMainShell(
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val isSearchingOnline by viewModel.isSearchingOnline.collectAsStateWithLifecycle()
     val onlineSearchError by viewModel.onlineSearchError.collectAsStateWithLifecycle()
+    val resolvedSearchQuery by viewModel.resolvedSearchQuery.collectAsStateWithLifecycle()
     val translatingRecipeId by viewModel.translatingRecipeId.collectAsStateWithLifecycle()
 
     var showLanguageDialog by remember { mutableStateOf(false) }
@@ -334,7 +335,7 @@ private fun RecipeBookMainShell(
                                 },
                                 onToggleFavorite = { viewModel.toggleFavorite(it) },
                                 onSearchSubmit = { query ->
-                                    viewModel.updateFilter { it.copy(query = query) }
+                                    viewModel.updateFilter { it.copy(query = query, selectedCategory = null) }
                                     viewModel.searchWorldRecipes(query)
                                     navigateToTab(Routes.CATEGORIES)
                                 },
@@ -358,6 +359,7 @@ private fun RecipeBookMainShell(
                                 strings = strings,
                                 isSearchingOnline = isSearchingOnline,
                                 onlineSearchError = onlineSearchError,
+                                resolvedQuery = resolvedSearchQuery,
                                 onSearchWorldNow = viewModel::searchWorldRecipes,
                                 onUpdateFilter = viewModel::updateFilter,
                                 onResetFilters = viewModel::resetFilters,
