@@ -121,16 +121,35 @@ class VoiceCoachManager(private val context: Context) : TextToSpeech.OnInitListe
 
     private fun applyLanguageAndVoices(language: SupportedLanguage) {
         val engine = tts ?: return
-        val availability = engine.isLanguageAvailable(language.ttsLocale)
-        val langOnlyAvailability = engine.isLanguageAvailable(Locale(language.code))
-        val supported = availability >= TextToSpeech.LANG_AVAILABLE || langOnlyAvailability >= TextToSpeech.LANG_AVAILABLE
+        val candidateLocales = buildList {
+            add(language.ttsLocale)
+            add(Locale.forLanguageTag(language.code))
+            when (language.code) {
+                "ur" -> {
+                    add(Locale.forLanguageTag("ur-PK"))
+                    add(Locale.forLanguageTag("ur-IN"))
+                }
+                "hi" -> add(Locale.forLanguageTag("hi-IN"))
+                "pa" -> {
+                    add(Locale.forLanguageTag("pa-IN"))
+                    add(Locale.forLanguageTag("pa-PK"))
+                }
+                "ar" -> {
+                    add(Locale.forLanguageTag("ar-SA"))
+                    add(Locale.forLanguageTag("ar-EG"))
+                }
+                "bn" -> {
+                    add(Locale.forLanguageTag("bn-BD"))
+                    add(Locale.forLanguageTag("bn-IN"))
+                }
+            }
+        }.distinct()
 
-        val chosenLocale = if (availability >= TextToSpeech.LANG_AVAILABLE) {
-            language.ttsLocale
-        } else {
-            Locale(language.code)
+        val chosenLocale = candidateLocales.firstOrNull { locale ->
+            engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE
         }
-        if (supported) {
+        val supported = chosenLocale != null
+        if (chosenLocale != null) {
             engine.language = chosenLocale
         }
 

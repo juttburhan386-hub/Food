@@ -59,8 +59,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
+import com.example.data.RecipePhotoResolver
 import com.example.localization.LocalizedStrings
 import com.example.model.Recipe
 import com.example.ui.theme.GoldenAccent
@@ -102,15 +109,49 @@ fun RecipeHeroImage(
     imageKey: String,
     imageUrl: String,
     contentDescription: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    recipeId: String = ""
 ) {
+    val context = LocalContext.current
     val fallbackRes = drawableForImageKey(imageKey)
-    if (imageUrl.isNotBlank() && (imageUrl.startsWith("http://") || imageUrl.startsWith("https://"))) {
+    val normalizedPrimary = remember(imageUrl) { RecipePhotoResolver.normalizeImageUrl(imageUrl) }
+
+    var resolvedFallbackUrl by remember(recipeId, contentDescription) {
+        mutableStateOf(RecipePhotoResolver.getCachedUrl(recipeId, contentDescription))
+    }
+    var primaryFailed by remember(normalizedPrimary) { mutableStateOf(false) }
+
+    val activeUrl = when {
+        normalizedPrimary.isNotBlank() && !primaryFailed -> normalizedPrimary
+        !resolvedFallbackUrl.isNullOrBlank() -> resolvedFallbackUrl.orEmpty()
+        else -> ""
+    }
+
+    LaunchedEffect(recipeId, contentDescription, normalizedPrimary, primaryFailed) {
+        val needsLookup = (normalizedPrimary.isBlank() || primaryFailed) && resolvedFallbackUrl.isNullOrBlank()
+        if (needsLookup && contentDescription.isNotBlank()) {
+            resolvedFallbackUrl = RecipePhotoResolver.resolvePhotoUrl(recipeId, contentDescription)
+        }
+    }
+
+    if (activeUrl.isNotBlank() && activeUrl.startsWith("https://")) {
+        val imageRequest = remember(activeUrl, context) {
+            ImageRequest.Builder(context)
+                .data(activeUrl)
+                .crossfade(true)
+                .addHeader("User-Agent", "RecipeBookAndroidApp/1.0")
+                .build()
+        }
         AsyncImage(
-            model = imageUrl,
+            model = imageRequest,
             contentDescription = contentDescription,
             placeholder = painterResource(fallbackRes),
             error = painterResource(fallbackRes),
+            onError = {
+                if (activeUrl == normalizedPrimary) {
+                    primaryFailed = true
+                }
+            },
             contentScale = ContentScale.Crop,
             modifier = modifier
         )
@@ -192,6 +233,7 @@ fun RecipeCard(
                     imageKey = recipe.imageKey,
                     imageUrl = recipe.imageUrl,
                     contentDescription = localized.title,
+                    recipeId = recipe.id,
                     modifier = Modifier.fillMaxSize()
                 )
                 Box(

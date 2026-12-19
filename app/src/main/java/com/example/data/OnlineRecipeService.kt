@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.text.Html
 import com.example.model.Ingredient
 import com.example.model.Recipe
 import com.example.model.RecipeTranslation
@@ -245,9 +246,11 @@ class OnlineRecipeService {
             val obj = JSONObject(body).optJSONObject("data")?.optJSONObject("recipe")
                 ?: return@withContext Result.success(fallback)
 
-            val title = obj.optString("title").trim().ifBlank { fallback?.title.orEmpty() }
-            val publisher = obj.optString("publisher").trim().ifBlank { "World Kitchen" }
-            val imageUrl = obj.optString("image_url").trim().ifBlank { fallback?.imageUrl.orEmpty() }
+            val title = decodeHtml(obj.optString("title").trim()).ifBlank { fallback?.title.orEmpty() }
+            val publisher = decodeHtml(obj.optString("publisher").trim()).ifBlank { "World Kitchen" }
+            val imageUrl = RecipePhotoResolver.normalizeImageUrl(
+                obj.optString("image_url").trim().ifBlank { fallback?.imageUrl.orEmpty() }
+            )
             val cookingMinutes = obj.optLong("cooking_time", fallback?.cookMinutes ?: 30L).coerceIn(10L, 180L)
             val servings = obj.optLong("servings", fallback?.servings ?: 4L).coerceIn(1L, 16L)
             val ingredientsArray = obj.optJSONArray("ingredients") ?: JSONArray()
@@ -395,6 +398,7 @@ class OnlineRecipeService {
             connectTimeout = 9000
             readTimeout = 9000
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "RecipeBookAndroidApp/1.0")
         }
         try {
             val code = conn.responseCode
@@ -435,7 +439,7 @@ class OnlineRecipeService {
         val servings = obj.optLong("servings", 4L).coerceIn(1L, 16L)
         val calories = obj.optLong("caloriesPerServing", 0L).coerceAtLeast(0L)
         val rating = obj.optDouble("rating", 4.6).coerceIn(3.5, 5.0)
-        val imageUrl = obj.optString("image").trim()
+        val imageUrl = RecipePhotoResolver.normalizeImageUrl(obj.optString("image").trim())
 
         val tagsArr = obj.optJSONArray("tags") ?: JSONArray()
         val tags = (0 until tagsArr.length()).map { tagsArr.optString(it) }
@@ -489,11 +493,11 @@ class OnlineRecipeService {
 
     private fun parseForkifySummary(obj: JSONObject, searchTerm: String): Recipe? {
         val id = obj.optString("id").trim()
-        val title = obj.optString("title").trim()
+        val title = decodeHtml(obj.optString("title").trim())
         if (id.isBlank() || title.isBlank()) return null
 
-        val publisher = obj.optString("publisher").trim().ifBlank { "World Kitchen" }
-        val imageUrl = obj.optString("image_url").trim()
+        val publisher = decodeHtml(obj.optString("publisher").trim()).ifBlank { "World Kitchen" }
+        val imageUrl = RecipePhotoResolver.normalizeImageUrl(obj.optString("image_url").trim())
         val category = inferCategory(title, searchTerm, listOf(searchTerm))
 
         return Recipe(
@@ -527,12 +531,12 @@ class OnlineRecipeService {
 
     private fun parseMealObject(obj: JSONObject): Recipe? {
         val idMeal = obj.optString("idMeal").trim()
-        val title = obj.optString("strMeal").trim()
+        val title = decodeHtml(obj.optString("strMeal").trim())
         if (idMeal.isBlank() || title.isBlank()) return null
 
         val rawCategory = obj.optString("strCategory").trim().ifBlank { "World Cuisine" }
         val area = obj.optString("strArea").trim().ifBlank { "International" }
-        val thumbUrl = obj.optString("strMealThumb").trim()
+        val thumbUrl = RecipePhotoResolver.normalizeImageUrl(obj.optString("strMealThumb").trim())
         val rawInstructions = obj.optString("strInstructions").trim()
         val tags = obj.optString("strTags").trim()
 
@@ -630,6 +634,19 @@ class OnlineRecipeService {
 
     private fun normalizeTitle(title: String): String =
         title.lowercase().replace(Regex("[^a-z0-9]"), "")
+
+    private fun decodeHtml(raw: String): String {
+        if (!raw.contains("&")) return raw
+        return runCatching {
+            Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString().trim()
+        }.getOrDefault(
+            raw.replace("&amp;", "&")
+                .replace("&#39;", "'")
+                .replace("&quot;", "\"")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+        )
+    }
 
     private fun parseInstructionSteps(raw: String): List<String> {
         if (raw.isBlank()) return emptyList()

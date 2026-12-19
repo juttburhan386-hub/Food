@@ -345,6 +345,7 @@ fun HomeScreen(
                                 imageKey = dailyRecipe.imageKey,
                                 imageUrl = dailyRecipe.imageUrl,
                                 contentDescription = localizedDaily.title,
+                                recipeId = dailyRecipe.id,
                                 modifier = Modifier
                                     .size(124.dp)
                                     .clip(RoundedCornerShape(18.dp))

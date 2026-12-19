@@ -27,10 +27,12 @@ import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -81,6 +83,9 @@ fun CookingModeScreen(
     timerManager: CookingTimerManager,
     onOpenTimerSheet: () -> Unit,
     onBack: () -> Unit,
+    isTranslating: Boolean = false,
+    onOpenLanguagePicker: () -> Unit = {},
+    onTranslateRecipe: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler {
@@ -90,17 +95,24 @@ fun CookingModeScreen(
 
     val currentLanguage = remember(languageCode) { SupportedLanguage.fromCode(languageCode) }
     val localized = remember(recipe, languageCode) { recipe.localized(languageCode) }
+    val needsTranslation = languageCode != "en" && !recipe.translations.containsKey(languageCode)
     val steps = localized.steps.ifEmpty { listOf(localized.description) }
 
     var checklistExpanded by remember { mutableStateOf(false) }
     var checkedIndices by remember(recipe.id) { mutableStateOf(setOf<Int>()) }
 
-    LaunchedEffect(recipe.id, languageCode) {
+    LaunchedEffect(recipe.id, languageCode, needsTranslation) {
+        if (needsTranslation && !isTranslating) {
+            onTranslateRecipe(languageCode)
+        }
+    }
+
+    LaunchedEffect(recipe.id, languageCode, steps) {
         voiceCoachManager.configureSession(
             steps = steps,
             language = currentLanguage,
-            startAtStep = 0,
-            autoStart = true
+            startAtStep = voiceState.currentStepIndex.coerceIn(0, (steps.size - 1).coerceAtLeast(0)),
+            autoStart = !needsTranslation
         )
     }
 
@@ -130,6 +142,12 @@ fun CookingModeScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onOpenLanguagePicker,
+                        modifier = Modifier.testTag("cooking_mode_language_button")
+                    ) {
+                        Icon(Icons.Filled.Translate, contentDescription = "Change language", tint = Color.White)
+                    }
                     IconButton(
                         onClick = onOpenTimerSheet,
                         modifier = Modifier.testTag("cooking_mode_timer_button")
@@ -193,6 +211,7 @@ fun CookingModeScreen(
                     imageKey = recipe.imageKey,
                     imageUrl = recipe.imageUrl,
                     contentDescription = localized.title,
+                    recipeId = recipe.id,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(150.dp)
@@ -211,6 +230,42 @@ fun CookingModeScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .testTag("cooking_language_pill")
+                                .clickable(onClick = onOpenLanguagePicker)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (isTranslating) {
+                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                                    Text(
+                                        text = "Translating to ${currentLanguage.nativeName}...",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.Translate,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "${currentLanguage.flag} ${currentLanguage.nativeName}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+
                         Text(
                             text = steps[currentIndex],
                             style = MaterialTheme.typography.headlineSmall.copy(

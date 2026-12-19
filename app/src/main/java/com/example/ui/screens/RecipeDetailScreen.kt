@@ -97,6 +97,7 @@ fun RecipeDetailScreen(
     onAddIngredientsToShopping: (Int) -> Unit,
     onStartCookingMode: () -> Unit,
     onSubmitReview: (Int, String) -> Unit,
+    onOpenLanguagePicker: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
@@ -104,14 +105,19 @@ fun RecipeDetailScreen(
     val context = LocalContext.current
     val currentLanguage = remember(languageCode) { SupportedLanguage.fromCode(languageCode) }
     val localized = remember(recipe, languageCode) { recipe.localized(languageCode) }
-    val isOnlineRecipe = remember(recipe.id) { OnlineRecipeService.isOnlineRecipe(recipe.id) }
-    val needsTranslation = isOnlineRecipe && languageCode != "en" && !recipe.translations.containsKey(languageCode)
+    val needsTranslation = languageCode != "en" && !recipe.translations.containsKey(languageCode)
     val baseServings = remember(recipe) { recipe.servings.toInt().coerceAtLeast(1) }
     var targetServings by remember(recipe.id) { mutableIntStateOf(baseServings) }
     var showVoicePanel by remember { mutableStateOf(false) }
 
     var reviewRating by remember { mutableIntStateOf(5) }
     var reviewComment by remember { mutableStateOf("") }
+
+    LaunchedEffect(recipe.id, languageCode, needsTranslation) {
+        if (needsTranslation && !isTranslating) {
+            onTranslateRecipe(languageCode)
+        }
+    }
 
     LaunchedEffect(recipe.id, languageCode, localized.steps) {
         voiceCoachManager.configureSession(
@@ -140,6 +146,16 @@ fun RecipeDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onOpenLanguagePicker,
+                        modifier = Modifier.testTag("detail_language_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Translate,
+                            contentDescription = "Change language",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(
                         onClick = onToggleFavorite,
                         modifier = Modifier.testTag("detail_favorite_button")
@@ -197,6 +213,7 @@ fun RecipeDetailScreen(
                         imageKey = recipe.imageKey,
                         imageUrl = recipe.imageUrl,
                         contentDescription = localized.title,
+                        recipeId = recipe.id,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(240.dp)
@@ -249,29 +266,39 @@ fun RecipeDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
-                        if (needsTranslation) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             FilledTonalButton(
-                                onClick = { onTranslateRecipe(languageCode) },
-                                enabled = !isTranslating,
-                                modifier = Modifier.testTag("translate_online_recipe_button")
+                                onClick = onOpenLanguagePicker,
+                                modifier = Modifier.testTag("detail_switch_language_chip")
                             ) {
-                                if (isTranslating) {
-                                    CircularProgressIndicator(
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Filled.Translate,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    if (isTranslating) "Translating to ${currentLanguage.nativeName}..."
-                                    else "Translate to ${currentLanguage.flag} ${currentLanguage.nativeName}"
+                                Icon(
+                                    imageVector = Icons.Filled.Translate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
                                 )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("${currentLanguage.flag} ${currentLanguage.nativeName}")
+                            }
+                            if (needsTranslation) {
+                                FilledTonalButton(
+                                    onClick = { onTranslateRecipe(languageCode) },
+                                    enabled = !isTranslating,
+                                    modifier = Modifier.testTag("translate_online_recipe_button")
+                                ) {
+                                    if (isTranslating) {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Translating...")
+                                    } else {
+                                        Text("Translate")
+                                    }
+                                }
                             }
                         }
                     }

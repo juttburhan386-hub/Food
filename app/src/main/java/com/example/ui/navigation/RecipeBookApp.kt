@@ -455,7 +455,8 @@ private fun RecipeBookMainShell(
                                     },
                                     onSubmitReview = { rating, comment ->
                                         viewModel.submitReview(recipe.id, rating, comment)
-                                    }
+                                    },
+                                    onOpenLanguagePicker = { showLanguageDialog = true }
                                 )
                             }
                         }
@@ -476,7 +477,12 @@ private fun RecipeBookMainShell(
                                     timers = timerStates,
                                     timerManager = viewModel.timerManager,
                                     onOpenTimerSheet = { showTimerSheet = true },
-                                    onBack = { navController.popBackStack() }
+                                    onBack = { navController.popBackStack() },
+                                    isTranslating = translatingRecipeId == recipe.id,
+                                    onOpenLanguagePicker = { showLanguageDialog = true },
+                                    onTranslateRecipe = { targetLang ->
+                                        viewModel.translateOnlineRecipe(recipe.id, targetLang)
+                                    }
                                 )
                             }
                         }

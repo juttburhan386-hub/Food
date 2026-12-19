@@ -18,6 +18,7 @@ import com.example.model.FavoriteEntry
 import com.example.model.Ingredient
 import com.example.model.Recipe
 import com.example.model.RecipeFilterState
+import com.example.model.RecipeTranslation
 import com.example.model.ReviewItem
 import com.example.model.ShoppingItem
 import com.example.model.SortOption
@@ -71,6 +72,7 @@ class RecipeBookViewModel(
 
     private val _seedRecipes = MutableStateFlow<List<Recipe>>(emptyList())
     private val _onlineRecipes = MutableStateFlow<Map<String, Recipe>>(emptyMap())
+    private val _translatedOverrides = MutableStateFlow<Map<String, Map<String, RecipeTranslation>>>(emptyMap())
     private val _hiddenSeedIds = MutableStateFlow<Set<String>>(emptySet())
     private val _catalogLoaded = MutableStateFlow(false)
     val catalogLoaded: StateFlow<Boolean> = _catalogLoaded.asStateFlow()
@@ -132,12 +134,11 @@ class RecipeBookViewModel(
     }
 
     val allRecipes: StateFlow<List<Recipe>> = combine(
-        _seedRecipes,
-        cloudRecipes,
-        _onlineRecipes,
+        combine(_seedRecipes, cloudRecipes, _onlineRecipes) { s, c, o -> Triple(s, c, o) },
+        _translatedOverrides,
         _hiddenSeedIds,
         _isAdmin
-    ) { seeds, cloud, onlineMap, hiddenIds, admin ->
+    ) { (seeds, cloud, onlineMap), overrides, hiddenIds, admin ->
         val mergedMap = linkedMapOf<String, Recipe>()
         seeds.filterNot { it.id in hiddenIds }.forEach { mergedMap[it.id] = it }
         cloud.forEach { mergedMap[it.id] = it }
@@ -146,7 +147,11 @@ class RecipeBookViewModel(
                 mergedMap[onlineRecipe.id] = onlineRecipe
             }
         }
-        val list = mergedMap.values.toList()
+        val list = mergedMap.values.map { recipe ->
+            val extra = overrides[recipe.id]
+            if (extra.isNullOrEmpty()) recipe
+            else recipe.copy(translations = recipe.translations + extra)
+        }
         if (admin) list else list.filter { it.published }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -416,19 +421,27 @@ class RecipeBookViewModel(
     }
 
     fun translateOnlineRecipe(recipeId: String, targetLangCode: String) {
-        val target = _onlineRecipes.value[recipeId] ?: allRecipes.value.firstOrNull { it.id == recipeId } ?: return
         if (targetLangCode == "en") return
+        val target = allRecipes.value.firstOrNull { it.id == recipeId }
+            ?: _onlineRecipes.value[recipeId]
+            ?: return
         if (target.translations.containsKey(targetLangCode)) return
+        if (_translatingRecipeId.value == recipeId) return
 
         viewModelScope.launch {
             _translatingRecipeId.value = recipeId
             onlineRecipeService.translateRecipe(target, targetLangCode)
                 .onSuccess { translation ->
-                    _onlineRecipes.update { current ->
-                        val base = current[recipeId] ?: target
-                        current + (recipeId to base.copy(translations = base.translations + (targetLangCode to translation)))
+                    _translatedOverrides.update { current ->
+                        val existing = current[recipeId].orEmpty()
+                        current + (recipeId to (existing + (targetLangCode to translation)))
                     }
-                    _statusMessage.value = "Recipe translated!"
+                    if (_onlineRecipes.value.containsKey(recipeId)) {
+                        _onlineRecipes.update { current ->
+                            val base = current[recipeId] ?: target
+                            current + (recipeId to base.copy(translations = base.translations + (targetLangCode to translation)))
+                        }
+                    }
                 }
                 .onFailure {
                     _statusMessage.value = "Translation service is currently unavailable. Showing English."
