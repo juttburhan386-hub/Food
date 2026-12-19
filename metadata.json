@@ -1,0 +1,6 @@
+{
+  "name": "Recipe Book",
+  "description": "Discover, Cook & Enjoy! A multilingual Recipe Book Android app with voice-guided cooking mode, timers, shopping lists, and cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

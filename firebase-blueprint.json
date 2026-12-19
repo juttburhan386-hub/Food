@@ -1,0 +1,174 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Authorized administrator grant document keyed by UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the admin." },
+        "email": { "type": "string", "description": "Verified email address of the admin." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "email", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account profile and saved preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "preferredLanguage": { "type": "string" },
+        "darkMode": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "preferredLanguage", "darkMode", "createdAt", "updatedAt"]
+    },
+    "Favorite": {
+      "title": "Favorite",
+      "description": "User's bookmarked favorite recipe reference.",
+      "type": "object",
+      "properties": {
+        "recipeId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipeId", "title", "category", "imageKey", "createdAt"]
+    },
+    "ShoppingItem": {
+      "title": "ShoppingItem",
+      "description": "Grocery item in a user's personal shopping list.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "amount": { "type": "string" },
+        "unit": { "type": "string" },
+        "recipeTitle": { "type": "string" },
+        "purchased": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "amount", "unit", "recipeTitle", "purchased", "createdAt", "updatedAt"]
+    },
+    "RecentlyViewed": {
+      "title": "RecentlyViewed",
+      "description": "Recently opened recipe history entry.",
+      "type": "object",
+      "properties": {
+        "recipeId": { "type": "string" },
+        "viewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipeId", "viewedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Recipe category managed by administrators.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "iconKey": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "iconKey", "sortOrder", "published", "createdAt", "updatedAt"]
+    },
+    "Recipe": {
+      "title": "Recipe",
+      "description": "Full multilingual recipe stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "cuisine": { "type": "string" },
+        "difficulty": { "type": "string", "enum": ["Easy", "Medium", "Hard"] },
+        "prepMinutes": { "type": "integer" },
+        "cookMinutes": { "type": "integer" },
+        "servings": { "type": "integer" },
+        "vegetarian": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "popular": { "type": "boolean" },
+        "dailySpecial": { "type": "boolean" },
+        "imageKey": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "calories": { "type": "integer" },
+        "proteinGrams": { "type": "integer" },
+        "carbsGrams": { "type": "integer" },
+        "fatGrams": { "type": "integer" },
+        "ingredients": { "type": "array" },
+        "steps": { "type": "array" },
+        "translations": { "type": "object" },
+        "baseRating": { "type": "number" },
+        "published": { "type": "boolean" },
+        "authorId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "description", "category", "cuisine", "difficulty",
+        "prepMinutes", "cookMinutes", "servings", "vegetarian",
+        "featured", "popular", "dailySpecial", "imageKey",
+        "calories", "proteinGrams", "carbsGrams", "fatGrams",
+        "ingredients", "steps", "translations", "baseRating",
+        "published", "authorId", "createdAt", "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "User rating (1-5) and review comment keyed by userId to enforce one review per user.",
+      "type": "object",
+      "properties": {
+        "recipeId": { "type": "string" },
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipeId", "userId", "authorName", "rating", "comment", "published", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Admin role documents."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles and preferences."
+    },
+    "/users/{userId}/favorites/{recipeId}": {
+      "schema": { "$ref": "#/entities/Favorite" },
+      "description": "User's favorite recipes."
+    },
+    "/users/{userId}/shopping_items/{itemId}": {
+      "schema": { "$ref": "#/entities/ShoppingItem" },
+      "description": "User's shopping list items."
+    },
+    "/users/{userId}/recently_viewed/{recipeId}": {
+      "schema": { "$ref": "#/entities/RecentlyViewed" },
+      "description": "User's recently viewed recipe history."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Published recipe categories."
+    },
+    "/recipes/{recipeId}": {
+      "schema": { "$ref": "#/entities/Recipe" },
+      "description": "Published multilingual recipes."
+    },
+    "/recipes/{recipeId}/reviews/{userId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Per-user recipe ratings and reviews."
+    }
+  }
+}
