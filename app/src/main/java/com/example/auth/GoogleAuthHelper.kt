@@ -35,10 +35,10 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -58,7 +58,22 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
 object GoogleAuthHelper {
     private const val TAG = "GoogleAuthHelper"
 
-    fun authStateFlow(auth: FirebaseAuth = FirebaseAuth.getInstance()): Flow<FirebaseUser?> = callbackFlow {
+    fun isFirebaseAvailable(context: Context): Boolean = runCatching {
+        FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+    }.getOrDefault(false)
+
+    private fun getDefaultWebClientId(context: Context): String? {
+        val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        if (resId == 0) return null
+        return runCatching { context.getString(resId) }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    fun authStateFlow(auth: FirebaseAuth? = runCatching { FirebaseAuth.getInstance() }.getOrNull()): Flow<FirebaseUser?> = callbackFlow {
+        if (auth == null) {
+            trySend(null)
+            awaitClose {}
+            return@callbackFlow
+        }
         trySend(auth.currentUser)
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             trySend(firebaseAuth.currentUser)
@@ -69,10 +84,10 @@ object GoogleAuthHelper {
 
     suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
         val activity = context.findActivity() ?: return null
-        val auth = FirebaseAuth.getInstance()
+        if (!isFirebaseAvailable(context)) return null
+        val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull() ?: return null
         if (auth.currentUser != null) return auth.currentUser
-        val webClientId = runCatching { context.getString(R.string.default_web_client_id) }.getOrNull()
-        if (webClientId.isNullOrBlank()) return null
+        val webClientId = getDefaultWebClientId(context) ?: return null
 
         return try {
             val credentialManager = CredentialManager.create(context)
@@ -108,10 +123,11 @@ object GoogleAuthHelper {
     suspend fun signInWithGoogle(context: Context): Result<FirebaseUser> {
         val activity = context.findActivity()
             ?: return Result.failure(IllegalStateException("Unable to access host screen for Google Sign-In."))
-        val webClientId = runCatching { context.getString(R.string.default_web_client_id) }.getOrNull()
-        if (webClientId.isNullOrBlank()) {
+        if (!isFirebaseAvailable(context)) {
             return Result.failure(IllegalStateException("Google Sign-In is not configured for this build."))
         }
+        val webClientId = getDefaultWebClientId(context)
+            ?: return Result.failure(IllegalStateException("Google Sign-In is not configured for this build."))
 
         return try {
             val credentialManager = CredentialManager.create(context)

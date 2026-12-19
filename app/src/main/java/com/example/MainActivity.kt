@@ -18,7 +18,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val databaseId = getString(R.string.firestore_database_id)
-        val firestore = FirebaseFirestore.getInstance(databaseId)
+        val firestore = runCatching {
+            if (GoogleAuthHelper.isFirebaseAvailable(this)) {
+                FirebaseFirestore.getInstance(databaseId)
+            } else {
+                null
+            }
+        }.getOrNull()
         val repository = FirestoreRepository(firestore)
         val preferencesManager = PreferencesManager(applicationContext)
 

@@ -16,12 +16,16 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
-class FirestoreRepository(private val db: FirebaseFirestore) {
+class FirestoreRepository(private val db: FirebaseFirestore?) {
 
     private val idRegex = Regex("^[a-zA-Z0-9_\\-]{1,128}$")
+
+    private fun cloudUnavailableError(): Exception =
+        IllegalStateException("Cloud sync is not configured for this build.")
 
     private fun isValidDocId(id: String): Boolean = idRegex.matches(id)
 
@@ -30,8 +34,9 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         if (user.isEmailVerified && email == "juttburhan386@gmail.com") {
             return true
         }
+        val firestore = db ?: return false
         return try {
-            val doc = db.collection("admins").document(user.uid).get().await()
+            val doc = firestore.collection("admins").document(user.uid).get().await()
             doc.exists()
         } catch (e: CancellationException) {
             throw e
@@ -47,7 +52,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     ): Result<Unit> {
         val uid = user.uid
         if (!isValidDocId(uid)) return Result.failure(IllegalArgumentException("Invalid user ID"))
-        val docRef = db.collection("users").document(uid)
+        val firestore = db ?: return Result.failure(cloudUnavailableError())
+        val docRef = firestore.collection("users").document(uid)
         val safeName = (user.displayName ?: user.email?.substringBefore("@") ?: "Chef").trim().take(80).ifBlank { "Chef" }
         val safeEmail = (user.email ?: "user@example.com").trim().take(200).ifBlank { "user@example.com" }
         val safeLang = preferredLanguage.trim().take(10).ifBlank { "en" }
@@ -89,7 +95,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeUserProfile(uid: String): Flow<UserProfile?> {
-        return db.collection("users").document(uid).snapshots().map { snapshot ->
+        val firestore = db ?: return flowOf(null)
+        return firestore.collection("users").document(uid).snapshots().map { snapshot ->
             if (snapshot.exists()) snapshot.toObject(UserProfile::class.java) else null
         }
     }
@@ -106,8 +113,9 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         preferredLanguage?.let { updates["preferredLanguage"] = it.trim().take(10).ifBlank { "en" } }
         darkMode?.let { updates["darkMode"] = it }
 
+        val firestore = db ?: return Result.failure(cloudUnavailableError())
         return try {
-            db.collection("users").document(uid).update(updates).await()
+            firestore.collection("users").document(uid).update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -118,10 +126,11 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeRecipes(includeUnpublishedForAdmin: Boolean): Flow<List<Recipe>> {
+        val firestore = db ?: return flowOf(emptyList())
         val query = if (includeUnpublishedForAdmin) {
-            db.collection("recipes")
+            firestore.collection("recipes")
         } else {
-            db.collection("recipes").whereEqualTo("published", true)
+            firestore.collection("recipes").whereEqualTo("published", true)
         }
         return query.snapshots().map { snapshot ->
             snapshot.documents.mapNotNull { it.toObject(Recipe::class.java) }
@@ -163,7 +172,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
             )
         }
 
-        val docRef = db.collection("recipes").document(recipeId)
+        val firestore = db ?: return Result.failure(cloudUnavailableError())
+        val docRef = firestore.collection("recipes").document(recipeId)
         return try {
             val docExists = docRef.get().await().exists()
             if (isUpdate && docExists) {
@@ -236,8 +246,9 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
 
     suspend fun deleteRecipe(recipeId: String): Result<Unit> {
         if (!isValidDocId(recipeId)) return Result.failure(IllegalArgumentException("Invalid recipe ID"))
+        val firestore = db ?: return Result.failure(cloudUnavailableError())
         return try {
-            db.collection("recipes").document(recipeId).delete().await()
+            firestore.collection("recipes").document(recipeId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -248,10 +259,11 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeCategories(includeUnpublishedForAdmin: Boolean): Flow<List<CategoryItem>> {
+        val firestore = db ?: return flowOf(emptyList())
         val query = if (includeUnpublishedForAdmin) {
-            db.collection("categories")
+            firestore.collection("categories")
         } else {
-            db.collection("categories").whereEqualTo("published", true)
+            firestore.collection("categories").whereEqualTo("published", true)
         }
         return query.snapshots().map { snapshot ->
             snapshot.documents.mapNotNull { it.toObject(CategoryItem::class.java) }
@@ -268,7 +280,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         if (safeName.isEmpty()) return Result.failure(IllegalArgumentException("Category name required"))
         val safeIcon = category.iconKey.trim().take(60).ifBlank { "restaurant" }
 
-        val docRef = db.collection("categories").document(catId)
+        val firestore = db ?: return Result.failure(cloudUnavailableError())
+        val docRef = firestore.collection("categories").document(catId)
         return try {
             val docExists = docRef.get().await().exists()
             if (isUpdate && docExists) {
@@ -303,7 +316,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeFavorites(uid: String): Flow<List<FavoriteEntry>> {
-        return db.collection("users").document(uid).collection("favorites")
+        val firestore = db ?: return flowOf(emptyList())
+        return firestore.collection("users").document(uid).collection("favorites")
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .snapshots()
             .map { snap -> snap.documents.mapNotNull { it.toObject(FavoriteEntry::class.java) } }
@@ -313,7 +327,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         if (!isValidDocId(uid) || !isValidDocId(entry.recipeId)) {
             return Result.failure(IllegalArgumentException("Invalid ID"))
         }
-        val docRef = db.collection("users").document(uid).collection("favorites").document(entry.recipeId)
+        val firestore = db ?: return Result.failure(cloudUnavailableError())
+        val docRef = firestore.collection("users").document(uid).collection("favorites").document(entry.recipeId)
         return try {
             if (currentlyFavorite) {
                 docRef.delete().await()
@@ -338,7 +353,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeShoppingItems(uid: String): Flow<List<ShoppingItem>> {
-        return db.collection("users").document(uid).collection("shopping_items")
+        val firestore = db ?: return flowOf(emptyList())
+        return firestore.collection("users").document(uid).collection("shopping_items")
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .snapshots()
             .map { snap -> snap.documents.mapNotNull { it.toObject(ShoppingItem::class.java) } }
@@ -352,7 +368,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         val safeName = item.name.trim().take(120)
         if (safeName.isEmpty()) return Result.failure(IllegalArgumentException("Ingredient name required"))
 
-        val docRef = db.collection("users").document(uid).collection("shopping_items").document(itemId)
+        val firestore = db ?: return Result.failure(cloudUnavailableError())
+        val docRef = firestore.collection("users").document(uid).collection("shopping_items").document(itemId)
         return try {
             if (isUpdate) {
                 docRef.update(
@@ -391,8 +408,9 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         if (!isValidDocId(uid) || !isValidDocId(itemId)) {
             return Result.failure(IllegalArgumentException("Invalid ID"))
         }
+        val firestore = db ?: return Result.failure(cloudUnavailableError())
         return try {
-            db.collection("users").document(uid).collection("shopping_items").document(itemId).delete().await()
+            firestore.collection("users").document(uid).collection("shopping_items").document(itemId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -404,9 +422,10 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
 
     suspend fun clearShoppingList(uid: String, itemIds: List<String>): Result<Unit> {
         if (!isValidDocId(uid)) return Result.failure(IllegalArgumentException("Invalid ID"))
+        val firestore = db ?: return Result.failure(cloudUnavailableError())
         return try {
-            val batch = db.batch()
-            val col = db.collection("users").document(uid).collection("shopping_items")
+            val batch = firestore.batch()
+            val col = firestore.collection("users").document(uid).collection("shopping_items")
             itemIds.filter { isValidDocId(it) }.take(400).forEach { id ->
                 batch.delete(col.document(id))
             }
@@ -421,7 +440,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeRecentlyViewed(uid: String): Flow<List<RecentlyViewedEntry>> {
-        return db.collection("users").document(uid).collection("recently_viewed")
+        val firestore = db ?: return flowOf(emptyList())
+        return firestore.collection("users").document(uid).collection("recently_viewed")
             .orderBy("viewedAt", Query.Direction.DESCENDING)
             .limit(12)
             .snapshots()
@@ -432,8 +452,9 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         if (!isValidDocId(uid) || !isValidDocId(recipeId)) {
             return Result.failure(IllegalArgumentException("Invalid ID"))
         }
+        val firestore = db ?: return Result.failure(cloudUnavailableError())
         return try {
-            db.collection("users").document(uid).collection("recently_viewed").document(recipeId)
+            firestore.collection("users").document(uid).collection("recently_viewed").document(recipeId)
                 .set(
                     mapOf(
                         "recipeId" to recipeId,
@@ -450,7 +471,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeReviews(recipeId: String): Flow<List<ReviewItem>> {
-        return db.collection("recipes").document(recipeId).collection("reviews")
+        val firestore = db ?: return flowOf(emptyList())
+        return firestore.collection("recipes").document(recipeId).collection("reviews")
             .whereEqualTo("published", true)
             .snapshots()
             .map { snap ->
@@ -473,7 +495,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         val safeAuthor = authorName.trim().take(80).ifBlank { "Home Chef" }
         val safeRating = rating.coerceIn(1, 5).toLong()
         val safeComment = comment.trim().take(600)
-        val docRef = db.collection("recipes").document(recipeId).collection("reviews").document(uid)
+        val firestore = db ?: return Result.failure(cloudUnavailableError())
+        val docRef = firestore.collection("recipes").document(recipeId).collection("reviews").document(uid)
 
         return try {
             if (existingCreatedAtPresent) {
@@ -510,7 +533,8 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     fun observeUsersForAdmin(): Flow<List<UserProfile>> {
-        return db.collection("users").snapshots().map { snap ->
+        val firestore = db ?: return flowOf(emptyList())
+        return firestore.collection("users").snapshots().map { snap ->
             snap.documents.mapNotNull { it.toObject(UserProfile::class.java) }
         }
     }
